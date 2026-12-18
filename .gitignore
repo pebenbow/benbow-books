@@ -1,0 +1,19 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets (web/.gitignore also covers these)
+.env*
+!.env.example
+
+# Excel lock files
+~$*.xlsx
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Catalog data lives in Supabase; the source photos and working spreadsheet stay local.
+/img/
+/*.xlsx

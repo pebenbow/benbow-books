@@ -1,0 +1,3 @@
+This is a proposed project to catalog all of the books at my parents' house using pictures of their bookshelves, store that information in a database, and build a simple web app that allows users to browse the catalog and choose what books they want. Considering a back-end database in free-tier Supabase (PostgreSQL) or Atlas (MongoDB).
+
+Some books are Easton Press. I will hold onto most of these, but others I may wish to get a reasonable price estimation on and sell them. Most of the remaining books can be offered up for free, but I want to engage the agent to do that research: which of these books are worth something, and which should they give up for free?
