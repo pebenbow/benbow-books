@@ -31,13 +31,28 @@ function supabase() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+// Supabase's Data API returns at most 1000 rows per request (the project's "max rows" setting),
+// silently truncating anything longer, so read the catalog in pages.
+const PAGE_SIZE = 1000;
+
 export async function getBooks(): Promise<Book[]> {
-  const { data, error } = await supabase()
-    .from("books")
-    .select(BOOK_COLUMNS)
-    .order("title", { ascending: true });
-  if (error) throw new Error(`Failed to load books: ${error.message}`);
-  return data as Book[];
+  const db = supabase();
+  const books: Book[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db
+      .from("books")
+      .select(BOOK_COLUMNS)
+      .order("title", { ascending: true })
+      .order("id", { ascending: true }) // unique tiebreaker keeps pages from overlapping
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`Failed to load books: ${error.message}`);
+    books.push(...(data as Book[]));
+    if (data.length < PAGE_SIZE) break;
+  }
+  const { count, error } = await db.from("books").select("id", { count: "exact", head: true });
+  if (error) throw new Error(`Failed to count books: ${error.message}`);
+  if (count !== books.length) throw new Error(`Loaded ${books.length} books but the table has ${count}`);
+  return books;
 }
 
 export async function getBook(id: number): Promise<BookDetail | null> {
