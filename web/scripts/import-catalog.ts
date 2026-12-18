@@ -144,17 +144,25 @@ async function readCatalog(file: string) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const { books, valuations } = await readCatalog(args.xlsx);
-  const photoFiles = (await readdir(args.img)).filter((f) => /\.(jpe?g|png|webp)$/i.test(f));
+  // Only photos that some book points at are uploaded: the bucket is public, so stray photos
+  // (superseded shots, HEIC originals' siblings, outtakes) should never leave this machine.
+  const referenced = new Set(books.map((b) => b.photo_id).filter((id): id is string => Boolean(id)));
+  const allPhotoFiles = (await readdir(args.img)).filter((f) => /\.(jpe?g|png|webp)$/i.test(f));
+  const photoFiles = allPhotoFiles.filter((f) => referenced.has(path.parse(f).name));
   const photoIds = new Set(photoFiles.map((f) => path.parse(f).name));
 
-  const missing = books.filter((b) => b.photo_id && !photoIds.has(b.photo_id));
+  const missing = [...referenced].filter((id) => !photoIds.has(id));
   if (missing.length) {
-    throw new Error(
-      `Books reference photos not found in ${args.img}: ${[...new Set(missing.map((b) => b.photo_id))].join(", ")}`,
-    );
+    throw new Error(`Books reference photos not found in ${args.img}: ${missing.join(", ")}`);
   }
+  const dupes = photoFiles.filter((f, i) => photoFiles.findIndex((g) => path.parse(g).name === path.parse(f).name) !== i);
+  if (dupes.length) throw new Error(`More than one image file per photo ID: ${dupes.join(", ")}`);
 
-  console.log(`Parsed ${books.length} books and ${photoFiles.length} photos.`);
+  const unused = allPhotoFiles.length - photoFiles.length;
+  console.log(
+    `Parsed ${books.length} books and ${photoFiles.length} referenced photos` +
+      (unused ? ` (${unused} unreferenced photo file(s) in ${args.img} skipped).` : "."),
+  );
   if (args.dryRun) {
     console.table(
       books.slice(0, 10).map((b, i) => ({
