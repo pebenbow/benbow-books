@@ -1,6 +1,11 @@
 @import "tailwindcss";
 
+/* The theme lives on <html data-theme>, set before first paint by the inline script in layout.tsx
+   (saved choice, else the device setting). Tailwind's dark: variant follows the same attribute. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
+  color-scheme: light;
   --background: #faf7f2;
   --foreground: #2b2118;
   --muted: #7a6a5c;
@@ -10,8 +15,21 @@
   --border: #e6ddd0;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #16120e;
+  --foreground: #ede4d8;
+  --muted: #a8998a;
+  --accent: #d9b77a;
+  --gilt: #d9b77a;
+  --card: #211b15;
+  --border: #3a3027;
+}
+
+/* Without JavaScript the attribute is never set, so fall back to the device setting. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
+    color-scheme: dark;
     --background: #16120e;
     --foreground: #ede4d8;
     --muted: #a8998a;

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Geist, Libre_Baskerville } from "next/font/google";
 import { AccountMenu } from "@/components/account-menu";
 import { FamilyProvider } from "@/components/family-provider";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
 const sans = Geist({ variable: "--font-geist", subsets: ["latin"] });
@@ -15,7 +17,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${serif.variable} h-full antialiased`}>
+    // suppressHydrationWarning: the inline theme script sets data-theme on <html> before React hydrates.
+    <html lang="en" className={`${sans.variable} ${serif.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="min-h-full flex flex-col font-sans">
         <FamilyProvider>
           <header className="border-b border-border">
@@ -23,7 +29,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="font-serif text-2xl font-bold text-accent">
                 Benbow Books
               </Link>
-              <AccountMenu />
+              <div className="flex items-center gap-4">
+                <AccountMenu />
+                <ThemeToggle />
+              </div>
             </div>
           </header>
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
