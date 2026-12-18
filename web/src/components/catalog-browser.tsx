@@ -28,6 +28,13 @@ const setStoredView = (v: ViewMode) => {
   viewListeners.forEach((cb) => cb());
 };
 
+// Rendering all ~1000 rows makes the first keystrokes of a search lag on phones, so the list shows
+// PAGE_SIZE at a time. Filters and search still cover every book; only rendering is limited.
+const PAGE_SIZE = 100;
+// How far the list was expanded, for the filters it was expanded under. Module scope survives
+// client-side navigation (Back from a book page) but not a reload, so hydration always starts at PAGE_SIZE.
+let lastShown = { key: "", limit: PAGE_SIZE };
+
 const normalize = (s: string) =>
   s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
@@ -47,8 +54,25 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
   const categories = useMemo(() => uniqueSorted(books.map((b) => b.category)), [books]);
   const shelves = useMemo(() => uniqueSorted(books.map((b) => shelfLabel(b.shelf))), [books]);
 
+  // Normalizing is the expensive part of each keystroke (the sort compares ~10k pairs), so do it once per book.
+  const keys = useMemo(
+    () =>
+      new Map(
+        books.map((b) => [
+          b.id,
+          {
+            search: normalize(`${b.title} ${b.author ?? ""} ${b.publisher ?? ""}`),
+            title: sortTitle(b.title),
+            author: normalize(b.author ?? "~"),
+          },
+        ]),
+      ),
+    [books],
+  );
+
   const visible = useMemo(() => {
     const q = normalize(deferredQuery.trim());
+    const k = (b: Book) => keys.get(b.id)!;
     return books
       .filter((b) => {
         if (easton === "easton" && b.easton_press === "no") return false;
@@ -61,18 +85,28 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
           if (status === "claimed" && s !== "claimed" && s !== "mine") return false;
           if (status === "mine" && s !== "mine") return false;
         }
-        if (q && !normalize(`${b.title} ${b.author ?? ""} ${b.publisher ?? ""}`).includes(q)) return false;
+        if (q && !k(b).search.includes(q)) return false;
         return true;
       })
       .sort((a, b) =>
         sort === "author"
-          ? normalize(a.author ?? "~").localeCompare(normalize(b.author ?? "~")) ||
-            sortTitle(a.title).localeCompare(sortTitle(b.title))
-          : sortTitle(a.title).localeCompare(sortTitle(b.title)),
+          ? k(a).author.localeCompare(k(b).author) || k(a).title.localeCompare(k(b).title)
+          : k(a).title.localeCompare(k(b).title),
       );
-  }, [books, deferredQuery, easton, category, shelf, sort, status, statusOf]);
+  }, [books, keys, deferredQuery, easton, category, shelf, sort, status, statusOf]);
 
   const filtered = query || easton !== "all" || category || shelf || status;
+
+  // Changing any filter or the sort starts again from the first PAGE_SIZE rows.
+  const filterKey = JSON.stringify([deferredQuery.trim(), easton, category, shelf, sort, status]);
+  const [shown, setShown] = useState(() => lastShown);
+  const limit = shown.key === filterKey ? shown.limit : PAGE_SIZE;
+  const showUpTo = (n: number) => {
+    lastShown = { key: filterKey, limit: n };
+    setShown(lastShown);
+  };
+  const rows = visible.slice(0, limit);
+  const hidden = visible.length - rows.length;
 
   return (
     <div className="space-y-6">
@@ -123,6 +157,7 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
       <div className="flex items-center justify-between gap-3 text-sm text-muted">
         <p>
           {visible.length} of {books.length} books
+          {hidden > 0 && <> · showing the first {rows.length}</>}
         </p>
         <div className="flex items-center gap-4">
           {filtered && (
@@ -154,15 +189,29 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
       {visible.length === 0 ? (
         <p className="py-16 text-center text-muted">No books match.</p>
       ) : view === "table" ? (
-        <BookTable books={visible} sort={sort} onSort={setSort} statusOf={claims ? statusOf : null} />
+        <BookTable books={rows} sort={sort} onSort={setSort} statusOf={claims ? statusOf : null} />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visible.map((b) => (
+          {rows.map((b) => (
             <li key={b.id}>
               <BookCard book={b} status={claims ? statusOf(b.id) : null} />
             </li>
           ))}
         </ul>
+      )}
+
+      {hidden > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+          <button
+            onClick={() => showUpTo(limit + PAGE_SIZE)}
+            className="rounded-md border border-border bg-card px-4 py-2 text-sm hover:border-gilt hover:text-accent"
+          >
+            Show {Math.min(PAGE_SIZE, hidden)} more
+          </button>
+          <button onClick={() => showUpTo(Infinity)} className="text-sm text-muted underline hover:text-foreground">
+            Show all {visible.length}
+          </button>
+        </div>
       )}
     </div>
   );
