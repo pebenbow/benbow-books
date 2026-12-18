@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A catalog of the books at the owner's parents' house, built from bookshelf photos. v1 is a **browse-only** web catalog. A system for family members to claim or reserve books is planned for later, so leave room for it in the schema, but don't build it until asked.
+A catalog of the books at the owner's parents' house, built from bookshelf photos. Anyone can browse; family members on an allowlist can claim books by entering their email.
+
+**Browsing is public by the owner's decision**, shelf photos included: never put the catalog behind a login. **Claiming deliberately has no sign-in**: the owner rejected Supabase Auth and email codes because they need custom SMTP. A family member types an email, and it must be on the family list. Don't reintroduce auth unless asked.
 
 ## Layout
 
@@ -25,6 +27,8 @@ npm run lint
 npm run typecheck                # next typegen && tsc --noEmit (PageProps/LayoutProps come from typegen)
 npm run import -- --dry-run      # parse the xlsx and photos, no network
 npm run import                   # resize and upload photos, upsert photos, books, book_valuations (needs SUPABASE_SECRET_KEY)
+npm run family [-- add "Name" email | remove email]   # manage the claim allowlist
+npm run claims [-- release <bookId>]                  # who claimed what; release a claim
 ```
 
 There's no test suite yet.
@@ -35,7 +39,11 @@ There's no test suite yet.
 - **Import:** columns are matched by **header text** on the `Catalog` sheet, not by position. Formula cells are read from Excel's cached results, so the workbook must have been saved by Excel. `books.id` is the spreadsheet `ID` column and is the upsert key. Rows removed from the spreadsheet are **not** deleted from the DB.
 - **Privacy split:** `books` and `photos` are readable by everyone through row-level security. `book_valuations` (prices, sell/keep suggestions, research notes) has RLS enabled with no policies, so only the secret key can read it. Keep dollar values and notes out of anything the site reads with the publishable key.
 - **Static export (GitHub Pages):** `output: "export"`, so there's no server at runtime. This rules out server actions, route handlers, cookies, middleware/proxy, ISR, and `next/image` optimization (`images.unoptimized`; the import script resizes photos to at most 2000px instead). `cacheComponents` is off because static export doesn't support it. Book pages come from `generateStaticParams` with `dynamicParams = false`. `basePath` comes from `NEXT_PUBLIC_BASE_PATH`, which the workflow sets to `/<repo>`; `trailingSlash: true`.
-- **Future interactive features** (sign-in, claims) must run in the browser: supabase-js with the publishable key, with row-level security enforcing the rules. Don't plan on a Next.js server.
+- **Claims (all client-side, no auth):** the browser calls security-definer SQL functions through supabase-js with the publishable key (`web/src/lib/supabase-browser.ts`). Every rule lives in SQL (`supabase/migrations/20261218010000_claims.sql`), never only in UI code.
+  - `family_members` (the allowlist, keyed by lowercase email) and `claims` (`book_id` primary key, so one claim per book) have RLS on with **no** policies and no grants to anon. Visitors never read emails directly.
+  - Public functions: `family_name(email)`, `claimed_book_ids()`, `my_claimed_book_ids(email)`, `claim_book(book_id, email)` (returns `claimed` / `already_yours` / `taken` / `not_family` / `no_such_book`), and `release_book(book_id, email)`.
+  - Known trade-off the owner accepted: nothing verifies that someone owns the email they type, so anyone who knows a family member's email could claim or release as them.
+  - `web/src/components/family-provider.tsx` remembers the member in localStorage, holds the live claim sets, and refreshes them on window focus. If claims can't load (paused database, missing tables), the claim UI is hidden and the site still works as a plain catalog.
 - **Next.js version:** this is a newer Next.js. Read `web/node_modules/next/dist/docs/` before using framework APIs (see `web/AGENTS.md`).
 - **Windows build quirks:** in Git Bash, set `MSYS_NO_PATHCONV=1` when passing `NEXT_PUBLIC_BASE_PATH=/...`, or the path gets rewritten into a Windows path. A Windows `next build` also writes client-prefetch files into nested folders (`__next.books/$d$id/...` instead of `__next.books.$d$id....txt`), so client navigation falls back to full page loads. Linux CI builds are correct.
 - **Free-tier pausing:** Supabase pauses free projects when they go unused. Browsing never touches the database at runtime, and the scheduled deploy's database reads keep the project awake.

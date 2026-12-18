@@ -8,7 +8,9 @@
     "lint": "eslint",
     "import": "tsx scripts/import-catalog.ts",
     "typecheck": "next typegen && tsc --noEmit",
-    "preview": "npx --yes serve out"
+    "preview": "npx --yes serve out",
+    "family": "tsx scripts/family.ts",
+    "claims": "tsx scripts/claims.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

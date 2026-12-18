@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ClaimButton } from "@/components/claim-button";
 import { getBook, getBooks } from "@/lib/catalog";
 import { shelfLabel } from "@/lib/format";
 
@@ -49,6 +50,9 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 </div>
               ))}
           </dl>
+          <div className="mt-6">
+            <ClaimButton bookId={book.id} />
+          </div>
         </div>
         {book.photo && (
           <figure>

@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useDeferredValue, useMemo, useState, useSyncExternalStore } from "react";
 import type { Book } from "@/lib/catalog";
 import { shelfLabel } from "@/lib/format";
+import { type ClaimStatus, useFamily } from "./family-provider";
 
 type EastonFilter = "all" | "easton" | "other";
 type SortKey = "title" | "author";
+type StatusFilter = "" | "available" | "claimed" | "mine";
 type ViewMode = "table" | "cards";
 
 // The chosen view is remembered in localStorage. Server render (and first paint) uses the table.
@@ -37,6 +39,8 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
   const [category, setCategory] = useState("");
   const [shelf, setShelf] = useState("");
   const [sort, setSort] = useState<SortKey>("title");
+  const [status, setStatus] = useState<StatusFilter>("");
+  const { claims, member, statusOf } = useFamily();
   const deferredQuery = useDeferredValue(query);
   const view = useSyncExternalStore(subscribeView, readView, () => "table" as const);
 
@@ -51,6 +55,12 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
         if (easton === "other" && b.easton_press !== "no") return false;
         if (category && b.category !== category) return false;
         if (shelf && shelfLabel(b.shelf) !== shelf) return false;
+        if (status) {
+          const s = statusOf(b.id);
+          if (status === "available" && s !== "available") return false;
+          if (status === "claimed" && s !== "claimed" && s !== "mine") return false;
+          if (status === "mine" && s !== "mine") return false;
+        }
         if (q && !normalize(`${b.title} ${b.author ?? ""} ${b.publisher ?? ""}`).includes(q)) return false;
         return true;
       })
@@ -60,9 +70,9 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
             sortTitle(a.title).localeCompare(sortTitle(b.title))
           : sortTitle(a.title).localeCompare(sortTitle(b.title)),
       );
-  }, [books, deferredQuery, easton, category, shelf, sort]);
+  }, [books, deferredQuery, easton, category, shelf, sort, status, statusOf]);
 
-  const filtered = query || easton !== "all" || category || shelf;
+  const filtered = query || easton !== "all" || category || shelf || status;
 
   return (
     <div className="space-y-6">
@@ -90,6 +100,16 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
           />
           <Select label="Category" allLabel="All categories" value={category} onChange={setCategory} options={categories} />
           <Select label="Shelf" allLabel="All shelves" value={shelf} onChange={setShelf} options={shelves} />
+          {claims && (
+            <Select
+              label="Availability"
+              allLabel="Any availability"
+              value={status}
+              onChange={(v) => setStatus(v as StatusFilter)}
+              options={member ? ["available", "claimed", "mine"] : ["available", "claimed"]}
+              labels={{ available: "Available", claimed: "Claimed", mine: "My claims" }}
+            />
+          )}
           <Select
             label="Sort"
             value={sort}
@@ -112,6 +132,7 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
                 setEaston("all");
                 setCategory("");
                 setShelf("");
+                setStatus("");
               }}
               className="underline hover:text-foreground"
             >
@@ -133,12 +154,12 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
       {visible.length === 0 ? (
         <p className="py-16 text-center text-muted">No books match.</p>
       ) : view === "table" ? (
-        <BookTable books={visible} sort={sort} onSort={setSort} />
+        <BookTable books={visible} sort={sort} onSort={setSort} statusOf={claims ? statusOf : null} />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((b) => (
             <li key={b.id}>
-              <BookCard book={b} />
+              <BookCard book={b} status={claims ? statusOf(b.id) : null} />
             </li>
           ))}
         </ul>
@@ -147,7 +168,18 @@ export function CatalogBrowser({ books }: { books: Book[] }) {
   );
 }
 
-function BookTable({ books, sort, onSort }: { books: Book[]; sort: SortKey; onSort: (s: SortKey) => void }) {
+function BookTable({
+  books,
+  sort,
+  onSort,
+  statusOf,
+}: {
+  books: Book[];
+  sort: SortKey;
+  onSort: (s: SortKey) => void;
+  /** Null when claim data isn't available (e.g. database unreachable): the column is hidden. */
+  statusOf: ((id: number) => ClaimStatus) | null;
+}) {
   const sortHeader = (key: SortKey, label: string) => (
     <th scope="col" aria-sort={sort === key ? "ascending" : "none"} className="px-3 py-2 font-medium">
       <button onClick={() => onSort(key)} className={`hover:text-foreground ${sort === key ? "text-foreground" : ""}`}>
@@ -167,6 +199,11 @@ function BookTable({ books, sort, onSort }: { books: Book[]; sort: SortKey; onSo
             <th scope="col" className="hidden px-3 py-2 font-medium lg:table-cell">Category</th>
             <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell">Condition</th>
             <th scope="col" className="hidden px-3 py-2 font-medium lg:table-cell">Shelf</th>
+            {statusOf && (
+              <th scope="col" className="px-3 py-2 font-medium">
+                Status
+              </th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -190,6 +227,11 @@ function BookTable({ books, sort, onSort }: { books: Book[]; sort: SortKey; onSo
                 <td className="hidden px-3 py-2 lg:table-cell">{isEaston ? "" : b.category}</td>
                 <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">{b.condition}</td>
                 <td className="hidden px-3 py-2 whitespace-nowrap lg:table-cell">{shelfLabel(b.shelf)}</td>
+                {statusOf && (
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <StatusBadge status={statusOf(b.id)} />
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -227,7 +269,7 @@ function Segmented<T extends string>({
   );
 }
 
-function BookCard({ book }: { book: Book }) {
+function BookCard({ book, status }: { book: Book; status: ClaimStatus | null }) {
   const isEaston = book.easton_press !== "no";
   return (
     <Link
@@ -248,6 +290,7 @@ function BookCard({ book }: { book: Book }) {
           <span className="rounded-full bg-border/60 px-2 py-0.5">{book.category}</span>
         )}
         {book.condition && <span className="rounded-full bg-border/60 px-2 py-0.5">{book.condition}</span>}
+        {status && status !== "available" && <StatusBadge status={status} />}
       </div>
     </Link>
   );
@@ -290,4 +333,11 @@ function Select({
 
 function uniqueSorted(values: (string | null)[]): string[] {
   return [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
+}
+
+function StatusBadge({ status }: { status: ClaimStatus }) {
+  if (status === "mine") return <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-background">Yours</span>;
+  if (status === "claimed") return <span className="rounded-full bg-border px-2 py-0.5 text-xs text-muted">Claimed</span>;
+  if (status === "available") return <span className="text-xs text-muted">Available</span>;
+  return null;
 }
